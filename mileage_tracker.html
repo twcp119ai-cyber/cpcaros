@@ -1,0 +1,1058 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>車輛行駛里程紀錄系統</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .container-card {
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            background-color: white;
+        }
+        .hide-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        .hide-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        /* Modal 動畫 */
+        .modal {
+            transition: opacity 0.25s ease;
+        }
+        body.modal-active {
+            overflow-x: hidden;
+            overflow-y: visible !important;
+        }
+        .tab-active {
+            border-bottom-color: #2563eb;
+            color: #2563eb;
+            font-weight: 600;
+        }
+        .tab-inactive {
+            border-bottom-color: transparent;
+            color: #6b7280;
+        }
+        .tab-inactive:hover {
+            color: #374151;
+        }
+        /* 展開動畫 */
+        .accordion-content {
+            transition: max-height 0.3s ease-in-out, opacity 0.3s ease-in-out;
+            max-height: 0;
+            opacity: 0;
+            overflow: hidden;
+        }
+        .accordion-content.active {
+            max-height: 500px; /* 足夠大的數值 */
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-6 min-h-screen text-gray-800">
+    <div id="app" class="max-w-7xl mx-auto">
+        
+        <!-- Header -->
+        <header class="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4">
+            <div>
+                <h1 class="text-3xl font-bold text-gray-900 flex items-center gap-2">
+                    🚗 車隊里程管理系統
+                </h1>
+                <p class="text-sm text-gray-500 mt-1">管理 10 輛車的行駛紀錄、保養與驗車提醒</p>
+            </div>
+            <div class="flex items-center gap-3">
+                <span id="displayUserId" class="text-xs font-mono bg-gray-200 px-2 py-1 rounded text-gray-600 hidden sm:inline-block">載入中...</span>
+                <button id="openSettingsBtn" class="flex items-center gap-2 px-4 py-2 bg-white border border-gray-300 rounded-lg shadow-sm hover:bg-gray-50 text-gray-700 transition">
+                    ⚙️ 系統設定
+                </button>
+            </div>
+        </header>
+
+        <!-- 狀態訊息 -->
+        <div id="statusMessage" class="hidden p-4 mb-6 text-sm text-blue-800 rounded-lg bg-blue-50 border border-blue-100 flex items-center gap-2" role="alert">
+            <svg class="w-5 h-5 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <span id="statusText" class="font-medium">系統載入中...</span>
+        </div>
+
+        <div id="mainContent" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+            <!-- 左側控制面板 (表單) -->
+            <div class="lg:col-span-4 space-y-6">
+                
+                <!-- 車輛選擇卡片 -->
+                <div class="container-card rounded-xl p-5 border-l-4 border-blue-500">
+                    <label class="block text-sm font-semibold text-gray-600 mb-2">當前操作車輛</label>
+                    <select id="vehicleSelect" class="w-full p-3 bg-gray-50 border border-gray-300 rounded-lg text-lg font-bold text-gray-800 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition">
+                        <!-- JS 生成選項 -->
+                    </select>
+                </div>
+
+                <!-- 車輛狀態與提醒面板 -->
+                <div id="vehicleStatusPanel" class="container-card rounded-xl p-5 bg-white">
+                    <h3 class="text-sm font-bold text-gray-500 uppercase tracking-wider mb-4 border-b pb-2">車輛狀態監控</h3>
+                    
+                    <!-- 提醒區塊 -->
+                    <div id="alertsContainer" class="space-y-3 mb-4 empty:hidden">
+                        <!-- 動態插入 Alert -->
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4 text-sm">
+                        <div class="bg-gray-50 p-3 rounded-lg">
+                            <div class="text-gray-500 text-xs mb-1">目前里程 (Odometer)</div>
+                            <div class="font-bold text-xl text-gray-800"><span id="displayCurrentOdo">0</span> <span class="text-xs font-normal">km</span></div>
+                        </div>
+                        <div class="bg-gray-50 p-3 rounded-lg">
+                            <div class="text-gray-500 text-xs mb-1">下次保養里程</div>
+                            <div class="font-semibold text-gray-800"><span id="displayNextService">0</span> km</div>
+                        </div>
+                        <div class="bg-gray-50 p-3 rounded-lg">
+                            <div class="text-gray-500 text-xs mb-1">上次驗車</div>
+                            <div class="font-semibold text-gray-800" id="displayLastInspect">-</div>
+                        </div>
+                        <div class="bg-gray-50 p-3 rounded-lg">
+                            <div class="text-gray-500 text-xs mb-1">下次驗車期限</div>
+                            <div class="font-semibold text-gray-800" id="displayNextInspect">-</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 紀錄輸入卡片 -->
+                <div class="container-card rounded-xl p-6">
+                    <h2 class="text-xl font-bold text-gray-800 mb-5 flex items-center gap-2">
+                        📝 新增行駛紀錄
+                    </h2>
+                    
+                    <form id="mileageForm" class="space-y-4">
+                        <div class="grid grid-cols-2 gap-4">
+                            <div class="space-y-1">
+                                <label class="text-xs font-semibold text-gray-500 uppercase">駕駛人員</label>
+                                <!-- 修改為下拉選單 -->
+                                <select id="driverName" required class="w-full p-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white">
+                                    <option value="" disabled selected>請選擇駕駛</option>
+                                    <option value="預設駕駛">預設駕駛</option>
+                                </select>
+                            </div>
+                            <div class="space-y-1">
+                                <label class="text-xs font-semibold text-gray-500 uppercase">車牌號碼</label>
+                                <input type="text" id="licensePlate" placeholder="ABC-1234" required class="w-full p-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 uppercase bg-gray-50">
+                            </div>
+                        </div>
+
+                        <div class="space-y-1">
+                            <label class="text-xs font-semibold text-gray-500 uppercase text-blue-700">結束行駛里程 (公里)</label>
+                            <div class="relative">
+                                <input type="number" id="mileage" step="0.1" placeholder="輸入儀表板上的總里程" required min="0" class="w-full p-2.5 border border-blue-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 pl-4 bg-blue-50 font-bold text-lg">
+                                <span class="absolute right-4 top-3 text-gray-500 text-sm">km</span>
+                            </div>
+                            <p class="text-xs text-gray-400 mt-1">* 輸入此數值將自動更新車輛的目前里程</p>
+                        </div>
+
+                        <div class="space-y-1">
+                            <label class="text-xs font-semibold text-gray-500 uppercase">日期時間</label>
+                            <input type="datetime-local" id="logDateTime" required class="w-full p-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                        </div>
+
+                        <button type="submit" id="saveButton" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow transition transform active:scale-95 flex justify-center items-center gap-2">
+                            <span>💾 儲存紀錄</span>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Google 表單連結卡片 -->
+                <div class="container-card rounded-xl p-6 bg-gradient-to-br from-green-50 to-white border border-green-100">
+                    <h3 class="text-lg font-bold text-green-800 mb-2 flex items-center gap-2">
+                        <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+                        Google 表單整合
+                    </h3>
+                    <button id="googleFormButton" class="w-full py-2.5 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-lg shadow-sm transition flex justify-center items-center gap-2">
+                        <span>🔗 開啟預填表單</span>
+                    </button>
+                    <p id="googleConfigStatus" class="text-xs text-center mt-2 text-gray-400">尚未設定表單 ID</p>
+                </div>
+            </div>
+
+            <!-- 右側歷史紀錄列表 -->
+            <div class="lg:col-span-8">
+                <div class="container-card rounded-xl overflow-hidden flex flex-col h-full min-h-[500px]">
+                    <div class="p-5 border-b border-gray-100 flex justify-between items-center bg-gray-50">
+                        <h2 class="text-lg font-bold text-gray-800 flex items-center gap-2">
+                            📋 <span id="historyTitle">Car 1 歷史紀錄</span>
+                        </h2>
+                        <span class="text-xs text-gray-500 bg-white px-2 py-1 rounded border">即時同步中</span>
+                    </div>
+                    
+                    <div class="flex-1 overflow-auto hide-scrollbar bg-white relative">
+                        <table class="w-full text-left border-collapse">
+                            <thead class="bg-gray-50 sticky top-0 z-10 shadow-sm">
+                                <tr>
+                                    <th class="p-4 text-xs font-bold text-gray-500 uppercase tracking-wider">日期時間</th>
+                                    <th class="p-4 text-xs font-bold text-gray-500 uppercase tracking-wider">駕駛</th>
+                                    <th class="p-4 text-xs font-bold text-gray-500 uppercase tracking-wider">車牌</th>
+                                    <th class="p-4 text-xs font-bold text-gray-500 uppercase tracking-wider text-right">結束里程 (km)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="logsTableBody" class="divide-y divide-gray-100 text-sm">
+                                <!-- JS 填充 -->
+                                <tr><td colspan="4" class="p-8 text-center text-gray-400">載入中...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 設定 Modal -->
+    <div id="settingsModal" class="fixed inset-0 z-50 hidden overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true">
+        <!-- 背景遮罩 -->
+        <div class="fixed inset-0 bg-gray-900 bg-opacity-50 transition-opacity backdrop-blur-sm"></div>
+
+        <div class="flex items-center justify-center min-h-screen p-4 text-center sm:p-0">
+            <div class="relative bg-white rounded-xl text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:max-w-3xl w-full">
+                <div class="bg-gray-50 px-4 py-3 border-b flex justify-between items-center">
+                    <h3 class="text-lg leading-6 font-bold text-gray-900" id="modal-title">⚙️ 系統與車輛設定</h3>
+                    <button id="closeSettingsBtn" class="text-gray-400 hover:text-gray-500 focus:outline-none">
+                        <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+                
+                <!-- Tabs -->
+                <div class="flex border-b border-gray-200 overflow-x-auto">
+                    <button id="tabVehicles" class="flex-1 py-3 px-4 text-center text-sm font-medium border-b-2 tab-active transition-colors whitespace-nowrap">
+                        車輛設定
+                    </button>
+                    <!-- 新增駕駛設定 Tab -->
+                    <button id="tabDrivers" class="flex-1 py-3 px-4 text-center text-sm font-medium border-b-2 tab-inactive transition-colors whitespace-nowrap">
+                        駕駛名單
+                    </button>
+                    <button id="tabGoogle" class="flex-1 py-3 px-4 text-center text-sm font-medium border-b-2 tab-inactive transition-colors whitespace-nowrap">
+                        表單整合
+                    </button>
+                </div>
+
+                <div class="px-6 py-4 h-[60vh] overflow-y-auto">
+                    
+                    <!-- 車輛名稱與詳細設定 Panel -->
+                    <div id="panelVehicles" class="space-y-4">
+                        <div class="bg-blue-50 p-3 rounded border border-blue-100 text-sm text-gray-700">
+                            <strong>設定說明：</strong><br>
+                            1. <strong>目前里程</strong>：系統會以此作為基準，請輸入車輛當前的儀表板里程。<br>
+                            2. <strong>保養設定</strong>：設定保養週期後，系統會在接近時提醒。<br>
+                            3. <strong>驗車設定</strong>：設定上次驗車日與週期，系統會計算下次驗車日。
+                        </div>
+                        
+                        <div id="vehicleConfigList" class="space-y-3">
+                            <div class="text-center text-gray-400 py-4">載入中...</div>
+                        </div>
+                    </div>
+
+                    <!-- 駕駛名單設定 Panel (新增) -->
+                    <div id="panelDrivers" class="hidden space-y-4">
+                        <div class="bg-purple-50 p-3 rounded border border-purple-100 text-sm text-gray-700">
+                            <strong>駕駛管理：</strong><br>
+                            在此新增或刪除駕駛人員，這些名稱將會顯示在首頁的下拉選單中供選擇。
+                        </div>
+                        
+                        <div class="border rounded-lg overflow-hidden bg-white">
+                            <div id="driverConfigList" class="p-4 space-y-2 max-h-[300px] overflow-y-auto">
+                                <!-- JS 動態生成 -->
+                            </div>
+                            <div class="bg-gray-50 p-3 border-t flex justify-center">
+                                <button type="button" onclick="addDriverRow()" class="flex items-center gap-2 text-purple-600 hover:text-purple-800 font-semibold text-sm">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                                    新增駕駛人員
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Google 表單設定 Panel -->
+                    <div id="panelGoogle" class="hidden space-y-4">
+                        <p class="text-sm text-gray-600 bg-yellow-50 p-3 rounded border border-yellow-100">
+                            請輸入 Google 表單的 ID 與各欄位的 Entry ID。
+                        </p>
+
+                        <div class="space-y-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">Form ID</label>
+                                <input type="text" id="conf_formId" class="w-full p-2 border rounded focus:ring-blue-500 focus:border-blue-500 text-sm font-mono" placeholder="例如: 1FAIpQLSe...">
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">駕駛欄位 ID</label>
+                                    <input type="text" id="conf_entryDriver" class="w-full p-2 border rounded focus:ring-blue-500 focus:border-blue-500 text-sm font-mono">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">車牌欄位 ID</label>
+                                    <input type="text" id="conf_entryPlate" class="w-full p-2 border rounded focus:ring-blue-500 focus:border-blue-500 text-sm font-mono">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">結束里程欄位 ID</label>
+                                    <input type="text" id="conf_entryMileage" class="w-full p-2 border rounded focus:ring-blue-500 focus:border-blue-500 text-sm font-mono">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">日期時間 ID</label>
+                                    <input type="text" id="conf_entryDate" class="w-full p-2 border rounded focus:ring-blue-500 focus:border-blue-500 text-sm font-mono">
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">車輛名稱 ID (選填)</label>
+                                <input type="text" id="conf_entryVehicle" class="w-full p-2 border rounded focus:ring-blue-500 focus:border-blue-500 text-sm font-mono">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-gray-50 px-4 py-3 sm:px-6 sm:flex sm:flex-row-reverse border-t">
+                    <button id="saveConfigBtn" type="button" class="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-blue-600 text-base font-medium text-white hover:bg-blue-700 focus:outline-none sm:ml-3 sm:w-auto sm:text-sm">
+                        儲存全部設定
+                    </button>
+                    <button id="cancelConfigBtn" type="button" class="mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none sm:mt-0 sm:ml-3 sm:w-auto sm:text-sm">
+                        取消
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, addDoc, setDoc, getDoc, onSnapshot, collection, query, where, serverTimestamp, orderBy, limit } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- 初始化 Firebase ---
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = {
+                    apiKey: "AIzaSyAdItNNEY-HSPU0QEJ3EgAd1G-0vaMgicg",
+                    authDomain: "cpcaros.firebaseapp.com",
+                    projectId: "cpcaros",
+                    storageBucket: "cpcaros.firebasestorage.app",
+                    messagingSenderId: "785462284750",
+                    appId: "1:785462284750:web:e4d6e5bb74fd1467725b9f",
+                    measurementId: "G-M31VJ0YE45"
+                    };
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        // --- 全域變數 ---
+        let userId = null;
+        let unsubscribeLogs = null;
+        
+        // 預設車輛資料
+        const defaultVehicle = (idx) => ({ 
+            name: `Car ${idx + 1}`, 
+            plate: '', 
+            currentMileage: 0,
+            maintenanceInterval: 5000, 
+            lastMaintenanceMileage: 0,
+            lastInspectionDate: '',
+            inspectionIntervalMonths: 6
+        });
+
+        let vehicleData = Array.from({ length: 10 }, (_, i) => defaultVehicle(i));
+        
+        // 駕駛名單資料 (新增)
+        let driverList = []; 
+
+        let currentVehicleId = vehicleData[0].name;
+        
+        // 預設 Google Form Config
+        let googleFormConfig = {
+            formId: "",
+            entryDriver: "",
+            entryPlate: "",
+            entryMileage: "",
+            entryDate: "",
+            entryVehicle: ""
+        };
+
+        // --- DOM 元素 ---
+        const ui = {
+            vehicleSelect: document.getElementById('vehicleSelect'),
+            driverName: document.getElementById('driverName'), // 現在是 Select
+            licensePlate: document.getElementById('licensePlate'),
+            mileage: document.getElementById('mileage'),
+            logDateTime: document.getElementById('logDateTime'),
+            mileageForm: document.getElementById('mileageForm'),
+            saveButton: document.getElementById('saveButton'),
+            logsTableBody: document.getElementById('logsTableBody'),
+            statusMessage: document.getElementById('statusMessage'),
+            statusText: document.getElementById('statusText'),
+            mainContent: document.getElementById('mainContent'),
+            displayUserId: document.getElementById('displayUserId'),
+            historyTitle: document.getElementById('historyTitle'),
+            googleFormButton: document.getElementById('googleFormButton'),
+            googleConfigStatus: document.getElementById('googleConfigStatus'),
+            
+            // 狀態顯示
+            displayCurrentOdo: document.getElementById('displayCurrentOdo'),
+            displayNextService: document.getElementById('displayNextService'),
+            displayLastInspect: document.getElementById('displayLastInspect'),
+            displayNextInspect: document.getElementById('displayNextInspect'),
+            alertsContainer: document.getElementById('alertsContainer'),
+            
+            // Modal 相關
+            openSettingsBtn: document.getElementById('openSettingsBtn'),
+            settingsModal: document.getElementById('settingsModal'),
+            closeSettingsBtn: document.getElementById('closeSettingsBtn'),
+            cancelConfigBtn: document.getElementById('cancelConfigBtn'),
+            saveConfigBtn: document.getElementById('saveConfigBtn'),
+            
+            // Tabs & Panels
+            tabVehicles: document.getElementById('tabVehicles'),
+            tabDrivers: document.getElementById('tabDrivers'), // 新增
+            tabGoogle: document.getElementById('tabGoogle'),
+            panelVehicles: document.getElementById('panelVehicles'),
+            panelDrivers: document.getElementById('panelDrivers'), // 新增
+            panelGoogle: document.getElementById('panelGoogle'),
+            
+            // Config Inputs
+            vehicleConfigList: document.getElementById('vehicleConfigList'),
+            driverConfigList: document.getElementById('driverConfigList'), // 新增
+            conf_formId: document.getElementById('conf_formId'),
+            conf_entryDriver: document.getElementById('conf_entryDriver'),
+            conf_entryPlate: document.getElementById('conf_entryPlate'),
+            conf_entryMileage: document.getElementById('conf_entryMileage'),
+            conf_entryDate: document.getElementById('conf_entryDate'),
+            conf_entryVehicle: document.getElementById('conf_entryVehicle'),
+        };
+
+        // --- 初始化 UI ---
+        function initUI() {
+            renderVehicleSelect();
+            setNowDateTime();
+            
+            ui.tabVehicles.addEventListener('click', () => switchTab('vehicles'));
+            ui.tabDrivers.addEventListener('click', () => switchTab('drivers'));
+            ui.tabGoogle.addEventListener('click', () => switchTab('google'));
+        }
+
+        function renderVehicleSelect() {
+            const oldVal = ui.vehicleSelect.value;
+            ui.vehicleSelect.innerHTML = vehicleData.map(v => 
+                `<option value="${v.name}">${v.name} (${v.plate || '無車牌'})</option>`
+            ).join('');
+            
+            const exists = vehicleData.some(v => v.name === oldVal);
+            if (exists && oldVal) {
+                ui.vehicleSelect.value = oldVal;
+            } else {
+                ui.vehicleSelect.value = vehicleData[0].name;
+            }
+            updateCurrentVehicle(ui.vehicleSelect.value);
+        }
+
+        // 渲染首頁的駕駛下拉選單
+        function renderDriverSelect() {
+            const currentVal = ui.driverName.value;
+            
+            let html = '<option value="" disabled>請選擇駕駛</option>';
+            if (driverList.length === 0) {
+                 html += '<option value="預設駕駛">預設駕駛 (請至設定新增)</option>';
+            } else {
+                html += driverList.map(name => `<option value="${name}">${name}</option>`).join('');
+            }
+            
+            ui.driverName.innerHTML = html;
+            
+            // 嘗試保留選擇
+            if (currentVal && driverList.includes(currentVal)) {
+                ui.driverName.value = currentVal;
+            } else {
+                ui.driverName.value = "";
+            }
+        }
+        
+        function updateCurrentVehicle(vehicleName) {
+            currentVehicleId = vehicleName;
+            
+            const vehicle = vehicleData.find(v => v.name === vehicleName) || defaultVehicle(0);
+            
+            // 填入車牌
+            if (vehicle.plate) {
+                ui.licensePlate.value = vehicle.plate;
+            } else {
+                ui.licensePlate.value = "";
+            }
+
+            ui.historyTitle.textContent = `${currentVehicleId} 歷史紀錄`;
+            
+            // 更新狀態顯示 (里程、保養、驗車)
+            updateVehicleStatusDisplay(vehicle);
+
+            if (userId) subscribeLogs(currentVehicleId);
+        }
+
+        // --- 狀態計算與顯示核心邏輯 ---
+        function updateVehicleStatusDisplay(vehicle) {
+            // 1. 目前里程
+            const currentOdo = parseFloat(vehicle.currentMileage) || 0;
+            ui.displayCurrentOdo.textContent = currentOdo.toLocaleString();
+
+            // 2. 保養計算
+            const lastService = parseFloat(vehicle.lastMaintenanceMileage) || 0;
+            const interval = parseFloat(vehicle.maintenanceInterval) || 5000;
+            const nextService = lastService + interval;
+            ui.displayNextService.textContent = nextService.toLocaleString();
+
+            const distToService = nextService - currentOdo;
+            
+            // 3. 驗車計算
+            let nextInspectDateStr = "-";
+            let daysToInspect = 999;
+            
+            if (vehicle.lastInspectionDate) {
+                ui.displayLastInspect.textContent = vehicle.lastInspectionDate;
+                
+                const lastDate = new Date(vehicle.lastInspectionDate);
+                const inspectInterval = parseInt(vehicle.inspectionIntervalMonths) || 6;
+                const nextDate = new Date(lastDate);
+                nextDate.setMonth(lastDate.getMonth() + inspectInterval);
+                
+                nextInspectDateStr = nextDate.toISOString().slice(0, 10);
+                ui.displayNextInspect.textContent = nextInspectDateStr;
+                
+                const today = new Date();
+                const diffTime = nextDate - today;
+                daysToInspect = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+            } else {
+                ui.displayLastInspect.textContent = "未設定";
+                ui.displayNextInspect.textContent = "未設定";
+            }
+
+            // 4. 生成提醒 Alert
+            let alertsHtml = '';
+
+            // 保養提醒 (剩餘 < 500km 黃色, < 0km 紅色)
+            if (distToService <= 0) {
+                alertsHtml += `
+                    <div class="p-3 bg-red-100 text-red-800 rounded-lg flex items-center gap-3 border border-red-200">
+                        <span class="text-xl">🔧</span>
+                        <div>
+                            <div class="font-bold">立即保養提醒</div>
+                            <div class="text-xs">已超過保養里程 ${Math.abs(distToService).toLocaleString()} km</div>
+                        </div>
+                    </div>`;
+            } else if (distToService <= 500) {
+                alertsHtml += `
+                    <div class="p-3 bg-yellow-100 text-yellow-800 rounded-lg flex items-center gap-3 border border-yellow-200">
+                        <span class="text-xl">⚠️</span>
+                        <div>
+                            <div class="font-bold">即將保養</div>
+                            <div class="text-xs">距離保養僅剩 ${distToService.toLocaleString()} km</div>
+                        </div>
+                    </div>`;
+            }
+
+            // 驗車提醒 (剩餘 < 30天 黃色, < 0天 紅色)
+            if (vehicle.lastInspectionDate) {
+                if (daysToInspect <= 0) {
+                     alertsHtml += `
+                        <div class="p-3 bg-red-100 text-red-800 rounded-lg flex items-center gap-3 border border-red-200">
+                            <span class="text-xl">📋</span>
+                            <div>
+                                <div class="font-bold">驗車過期提醒</div>
+                                <div class="text-xs">已過期 ${Math.abs(daysToInspect)} 天 (${nextInspectDateStr})</div>
+                            </div>
+                        </div>`;
+                } else if (daysToInspect <= 30) {
+                    alertsHtml += `
+                        <div class="p-3 bg-yellow-100 text-yellow-800 rounded-lg flex items-center gap-3 border border-yellow-200">
+                            <span class="text-xl">📅</span>
+                            <div>
+                                <div class="font-bold">定期驗車提醒</div>
+                                <div class="text-xs">距離驗車期限僅剩 ${daysToInspect} 天 (${nextInspectDateStr})</div>
+                            </div>
+                        </div>`;
+                }
+            }
+
+            ui.alertsContainer.innerHTML = alertsHtml;
+        }
+
+        function switchTab(tabName) {
+            // Reset all
+            ui.tabVehicles.classList.replace('tab-active', 'tab-inactive');
+            ui.tabDrivers.classList.replace('tab-active', 'tab-inactive');
+            ui.tabGoogle.classList.replace('tab-active', 'tab-inactive');
+            
+            ui.panelVehicles.classList.add('hidden');
+            ui.panelDrivers.classList.add('hidden');
+            ui.panelGoogle.classList.add('hidden');
+
+            // Activate specific
+            if (tabName === 'vehicles') {
+                ui.tabVehicles.classList.replace('tab-inactive', 'tab-active');
+                ui.panelVehicles.classList.remove('hidden');
+            } else if (tabName === 'drivers') {
+                ui.tabDrivers.classList.replace('tab-inactive', 'tab-active');
+                ui.panelDrivers.classList.remove('hidden');
+            } else if (tabName === 'google') {
+                ui.tabGoogle.classList.replace('tab-inactive', 'tab-active');
+                ui.panelGoogle.classList.remove('hidden');
+            }
+        }
+
+        function setNowDateTime() {
+            const now = new Date();
+            const localIso = new Date(now.getTime() - (now.getTimezoneOffset() * 60000)).toISOString().slice(0, 16);
+            ui.logDateTime.value = localIso;
+        }
+
+        // --- Firestore 邏輯 ---
+
+        async function loadSettings() {
+            if (!userId) return;
+            
+            const gfRef = doc(db, `artifacts/${appId}/users/${userId}/settings/google_form`);
+            const vRef = doc(db, `artifacts/${appId}/users/${userId}/settings/vehicles`);
+            const dRef = doc(db, `artifacts/${appId}/users/${userId}/settings/drivers`); // 新增
+            
+            try {
+                const [gfSnap, vSnap, dSnap] = await Promise.all([getDoc(gfRef), getDoc(vRef), getDoc(dRef)]);
+                
+                if (gfSnap.exists()) {
+                    googleFormConfig = { ...googleFormConfig, ...gfSnap.data() };
+                    updateGoogleConfigStatus();
+                }
+
+                if (vSnap.exists()) {
+                    const data = vSnap.data();
+                    if (data.vehicles && Array.isArray(data.vehicles)) {
+                        vehicleData = data.vehicles.map((v, i) => ({
+                            ...defaultVehicle(i),
+                            ...v
+                        }));
+                    }
+                    renderVehicleSelect();
+                    updateCurrentVehicle(ui.vehicleSelect.value);
+                }
+
+                if (dSnap.exists()) {
+                    const data = dSnap.data();
+                    if (data.names && Array.isArray(data.names)) {
+                        driverList = data.names;
+                    }
+                } else {
+                    // 預設空的或範例
+                    driverList = [];
+                }
+                renderDriverSelect(); // 更新首頁選單
+
+            } catch (e) {
+                console.error("載入設定失敗:", e);
+            }
+        }
+
+        function updateGoogleConfigStatus() {
+            if (googleFormConfig.formId) {
+                ui.googleConfigStatus.textContent = "✅ 已設定表單連結";
+                ui.googleConfigStatus.className = "text-xs text-center mt-2 text-green-600 font-semibold";
+            } else {
+                ui.googleConfigStatus.textContent = "⚠️ 尚未設定表單 ID";
+                ui.googleConfigStatus.className = "text-xs text-center mt-2 text-yellow-600";
+            }
+        }
+
+        // 生成車輛設定列表 HTML
+        function renderVehicleConfigList() {
+            ui.vehicleConfigList.innerHTML = vehicleData.map((v, idx) => `
+                <div class="vehicle-row bg-white rounded border border-gray-200 shadow-sm overflow-hidden">
+                    <div class="p-3 flex items-center justify-between bg-gray-50 cursor-pointer hover:bg-gray-100 transition" onclick="toggleAccordion('veh-content-${idx}')">
+                        <div class="flex items-center gap-3">
+                            <span class="font-bold text-gray-700 w-16 text-sm">車輛 ${idx + 1}</span>
+                            <input type="text" value="${v.name}" class="input-name p-1.5 border border-gray-300 rounded text-sm w-32 focus:ring-2 focus:ring-blue-500" placeholder="名稱" onclick="event.stopPropagation()">
+                            <input type="text" value="${v.plate || ''}" class="input-plate p-1.5 border border-gray-300 rounded text-sm w-28 font-mono uppercase focus:ring-2 focus:ring-blue-500" placeholder="車牌" onclick="event.stopPropagation()">
+                        </div>
+                        <span class="text-blue-600 text-xs font-medium">編輯詳情 ▼</span>
+                    </div>
+                    
+                    <div id="veh-content-${idx}" class="accordion-content bg-white p-4 border-t border-gray-100">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <!-- 里程相關 -->
+                            <div class="space-y-2">
+                                <label class="block text-xs font-semibold text-gray-500">目前總里程 (初始)</label>
+                                <div class="relative">
+                                    <input type="number" step="0.1" value="${v.currentMileage || 0}" class="input-current-mileage w-full p-2 border rounded text-sm focus:border-blue-500">
+                                    <span class="absolute right-2 top-2 text-gray-400 text-xs">km</span>
+                                </div>
+                            </div>
+                            
+                            <!-- 保養設定 -->
+                            <div class="space-y-2">
+                                <label class="block text-xs font-semibold text-gray-500">保養週期 (每 X 公里)</label>
+                                <div class="relative">
+                                    <input type="number" value="${v.maintenanceInterval || 5000}" class="input-maint-interval w-full p-2 border rounded text-sm focus:border-blue-500">
+                                    <span class="absolute right-2 top-2 text-gray-400 text-xs">km</span>
+                                </div>
+                            </div>
+
+                            <div class="space-y-2">
+                                <label class="block text-xs font-semibold text-gray-500">上次保養里程</label>
+                                <div class="relative">
+                                    <input type="number" step="0.1" value="${v.lastMaintenanceMileage || 0}" class="input-last-maint w-full p-2 border rounded text-sm focus:border-blue-500">
+                                    <span class="absolute right-2 top-2 text-gray-400 text-xs">km</span>
+                                </div>
+                            </div>
+
+                            <!-- 驗車設定 -->
+                            <div class="space-y-2">
+                                <label class="block text-xs font-semibold text-gray-500">驗車週期 (月)</label>
+                                <input type="number" value="${v.inspectionIntervalMonths || 6}" class="input-inspect-interval w-full p-2 border rounded text-sm focus:border-blue-500" placeholder="6">
+                            </div>
+
+                            <div class="space-y-2">
+                                <label class="block text-xs font-semibold text-gray-500">上次驗車日期</label>
+                                <input type="date" value="${v.lastInspectionDate || ''}" class="input-last-inspect w-full p-2 border rounded text-sm focus:border-blue-500">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // 生成駕駛設定列表 (設定頁面用)
+        function renderDriverConfigList() {
+            // 這裡使用全域變數 tempDriverList 暫存編輯狀態，或者直接渲染 ui
+            // 為了簡單，我們每次打開 Modal 或新增時直接操作 DOM
+            // 但為了保存邏輯，我們初始化時讀取 driverList
+            // 如果 driverList 是空，可以顯示提示
+            
+            if (driverList.length === 0) {
+                 // 不顯示任何 Row，只依靠按鈕新增
+            }
+            
+            // 使用目前的 DOM 內容保留使用者正在輸入的資料不太容易，
+            // 最好是每次打開 Modal 時渲染一次，之後的操作直接操作 DOM
+        }
+
+        // 為了讓 Modal 內的清單操作順暢，我們定義全域函數
+        window.addDriverRow = function(value = "") {
+            const container = document.getElementById('driverConfigList');
+            const div = document.createElement('div');
+            div.className = 'driver-row flex items-center gap-2 mb-2';
+            div.innerHTML = `
+                <input type="text" value="${value}" class="input-driver-name flex-1 p-2 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 text-sm" placeholder="輸入駕駛姓名">
+                <button onclick="this.parentElement.remove()" class="p-2 text-red-500 hover:bg-red-50 rounded" title="刪除">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            `;
+            container.appendChild(div);
+            // Auto focus
+            div.querySelector('input').focus();
+        };
+
+        window.toggleAccordion = function(id) {
+            const el = document.getElementById(id);
+            if (el.classList.contains('active')) {
+                el.classList.remove('active');
+            } else {
+                // 關閉其他
+                document.querySelectorAll('.accordion-content').forEach(c => c.classList.remove('active'));
+                el.classList.add('active');
+            }
+        };
+
+        async function saveAllSettings() {
+            if (!userId) return;
+            
+            ui.saveConfigBtn.disabled = true;
+            ui.saveConfigBtn.textContent = "儲存中...";
+
+            // 1. Google Config
+            const newGoogleConfig = {
+                formId: ui.conf_formId.value.trim(),
+                entryDriver: ui.conf_entryDriver.value.trim(),
+                entryPlate: ui.conf_entryPlate.value.trim(),
+                entryMileage: ui.conf_entryMileage.value.trim(),
+                entryDate: ui.conf_entryDate.value.trim(),
+                entryVehicle: ui.conf_entryVehicle.value.trim()
+            };
+
+            // 2. Vehicle Config
+            const newVehicleData = [];
+            const vRows = ui.vehicleConfigList.querySelectorAll('.vehicle-row');
+            vRows.forEach((row, idx) => {
+                const name = row.querySelector('.input-name').value.trim();
+                if (name) {
+                    newVehicleData.push({
+                        name: name,
+                        plate: row.querySelector('.input-plate').value.trim().toUpperCase(),
+                        currentMileage: parseFloat(row.querySelector('.input-current-mileage').value) || 0,
+                        maintenanceInterval: parseFloat(row.querySelector('.input-maint-interval').value) || 5000,
+                        lastMaintenanceMileage: parseFloat(row.querySelector('.input-last-maint').value) || 0,
+                        inspectionIntervalMonths: parseInt(row.querySelector('.input-inspect-interval').value) || 6,
+                        lastInspectionDate: row.querySelector('.input-last-inspect').value
+                    });
+                }
+            });
+            while (newVehicleData.length < 10) {
+                newVehicleData.push(defaultVehicle(newVehicleData.length));
+            }
+
+            // 3. Driver Config
+            const newDriverList = [];
+            const dRows = ui.driverConfigList.querySelectorAll('.input-driver-name');
+            dRows.forEach(input => {
+                const val = input.value.trim();
+                if (val) newDriverList.push(val);
+            });
+
+            try {
+                const gfRef = doc(db, `artifacts/${appId}/users/${userId}/settings/google_form`);
+                const vRef = doc(db, `artifacts/${appId}/users/${userId}/settings/vehicles`);
+                const dRef = doc(db, `artifacts/${appId}/users/${userId}/settings/drivers`);
+
+                await Promise.all([
+                    setDoc(gfRef, newGoogleConfig),
+                    setDoc(vRef, { vehicles: newVehicleData }),
+                    setDoc(dRef, { names: newDriverList })
+                ]);
+
+                // 更新本地變數
+                googleFormConfig = newGoogleConfig;
+                vehicleData = newVehicleData;
+                driverList = newDriverList;
+                
+                // 更新 UI
+                updateGoogleConfigStatus();
+                renderVehicleSelect();
+                updateCurrentVehicle(ui.vehicleSelect.value);
+                renderDriverSelect(); // 更新首頁駕駛下拉選單
+
+                toggleModal(false);
+                showStatus("系統設定已儲存", "success");
+                
+            } catch (e) {
+                console.error("儲存設定失敗:", e);
+                showStatus("儲存設定失敗", "error");
+            } finally {
+                ui.saveConfigBtn.disabled = false;
+                ui.saveConfigBtn.textContent = "儲存全部設定";
+            }
+        }
+
+        // 3. 監聽紀錄
+        function subscribeLogs(vehicleId) {
+            if (unsubscribeLogs) unsubscribeLogs();
+            if (!userId) return;
+
+            ui.logsTableBody.innerHTML = `<tr><td colspan="4" class="p-8 text-center text-gray-400">載入中...</td></tr>`;
+
+            const logsRef = collection(db, `artifacts/${appId}/users/${userId}/mileage_logs`);
+            const q = query(logsRef, where("vehicleId", "==", vehicleId));
+
+            unsubscribeLogs = onSnapshot(q, (snapshot) => {
+                const logs = [];
+                snapshot.forEach(doc => logs.push({ id: doc.id, ...doc.data() }));
+
+                logs.sort((a, b) => {
+                    const dateA = new Date(a.logDateTime || 0);
+                    const dateB = new Date(b.logDateTime || 0);
+                    return dateB - dateA;
+                });
+
+                renderLogs(logs);
+            }, (error) => {
+                console.error("監聽失敗:", error);
+            });
+        }
+
+        function renderLogs(logs) {
+            if (logs.length === 0) {
+                ui.logsTableBody.innerHTML = `<tr><td colspan="4" class="p-8 text-center text-gray-400">目前尚無 ${currentVehicleId} 的紀錄</td></tr>`;
+                return;
+            }
+
+            ui.logsTableBody.innerHTML = logs.map(log => {
+                const date = new Date(log.logDateTime);
+                const displayDate = isNaN(date.getTime()) ? log.logDateTime : 
+                    date.toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+                
+                return `
+                    <tr class="hover:bg-blue-50 transition-colors border-b border-gray-100 last:border-0">
+                        <td class="p-4 whitespace-nowrap font-medium text-gray-700">${displayDate}</td>
+                        <td class="p-4 whitespace-nowrap text-gray-600">${log.driverName}</td>
+                        <td class="p-4 whitespace-nowrap text-gray-600 font-mono">${log.licensePlate}</td>
+                        <td class="p-4 whitespace-nowrap text-right font-bold text-blue-600">${log.mileage}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // 4. 新增紀錄
+        async function handleAddLog(e) {
+            e.preventDefault();
+            if (!userId) return;
+            
+            // 檢查駕駛是否已選擇
+            if (!ui.driverName.value) {
+                alert("請選擇駕駛人員！若無選項請至設定新增。");
+                return;
+            }
+
+            ui.saveButton.disabled = true;
+            ui.saveButton.innerHTML = `<svg class="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> 儲存中...`;
+
+            try {
+                const inputMileage = parseFloat(ui.mileage.value);
+                const vehicleName = currentVehicleId;
+                
+                const newLog = {
+                    vehicleId: vehicleName,
+                    driverName: ui.driverName.value,
+                    licensePlate: ui.licensePlate.value.trim().toUpperCase(),
+                    mileage: inputMileage,
+                    logDateTime: ui.logDateTime.value,
+                    timestamp: serverTimestamp()
+                };
+
+                const vehicleIndex = vehicleData.findIndex(v => v.name === vehicleName);
+                if (vehicleIndex !== -1) {
+                    vehicleData[vehicleIndex].currentMileage = inputMileage;
+                    const vRef = doc(db, `artifacts/${appId}/users/${userId}/settings/vehicles`);
+                    
+                    await Promise.all([
+                        addDoc(collection(db, `artifacts/${appId}/users/${userId}/mileage_logs`), newLog),
+                        setDoc(vRef, { vehicles: vehicleData })
+                    ]);
+                } else {
+                    await addDoc(collection(db, `artifacts/${appId}/users/${userId}/mileage_logs`), newLog);
+                }
+                
+                showStatus("紀錄儲存成功，里程已更新！", "success");
+                ui.mileage.value = "";
+                setNowDateTime();
+                updateCurrentVehicle(vehicleName);
+
+            } catch (error) {
+                console.error("儲存失敗:", error);
+                showStatus("儲存失敗: " + error.message, "error");
+            } finally {
+                ui.saveButton.disabled = false;
+                ui.saveButton.innerHTML = `<span>💾 儲存紀錄</span>`;
+            }
+        }
+
+        // --- Google 表單連結生成 ---
+        function openGoogleForm() {
+            if (!googleFormConfig.formId) {
+                alert("請先點擊右上角的「⚙️ 系統設定」來設定您的 Google 表單 ID！");
+                toggleModal(true);
+                return;
+            }
+
+            const baseUrl = `https://docs.google.com/forms/d/e/${googleFormConfig.formId}/viewform`;
+            const params = new URLSearchParams();
+            params.append('usp', 'pp_url');
+
+            const appendIfConfigured = (entryId, value) => {
+                if (entryId && value) params.append(`entry.${entryId}`, value);
+            };
+
+            appendIfConfigured(googleFormConfig.entryDriver, ui.driverName.value);
+            appendIfConfigured(googleFormConfig.entryPlate, ui.licensePlate.value.trim().toUpperCase());
+            appendIfConfigured(googleFormConfig.entryMileage, ui.mileage.value);
+            appendIfConfigured(googleFormConfig.entryDate, ui.logDateTime.value);
+            appendIfConfigured(googleFormConfig.entryVehicle, currentVehicleId);
+
+            window.open(`${baseUrl}?${params.toString()}`, '_blank');
+        }
+
+        // --- UI 輔助函數 ---
+        function showStatus(msg, type = 'info') {
+            ui.statusMessage.classList.remove('hidden');
+            ui.statusText.textContent = msg;
+            setTimeout(() => {
+                ui.statusMessage.classList.add('hidden');
+            }, 3000);
+        }
+
+        function toggleModal(show) {
+            if (show) {
+                // 填充 Google Config
+                ui.conf_formId.value = googleFormConfig.formId || "";
+                ui.conf_entryDriver.value = googleFormConfig.entryDriver || "";
+                ui.conf_entryPlate.value = googleFormConfig.entryPlate || "";
+                ui.conf_entryMileage.value = googleFormConfig.entryMileage || "";
+                ui.conf_entryDate.value = googleFormConfig.entryDate || "";
+                ui.conf_entryVehicle.value = googleFormConfig.entryVehicle || "";
+                
+                // 填充 Vehicle Config
+                renderVehicleConfigList();
+
+                // 填充 Driver Config (清空後重建)
+                ui.driverConfigList.innerHTML = '';
+                if (driverList.length > 0) {
+                    driverList.forEach(name => window.addDriverRow(name));
+                } else {
+                     // 若無駕駛，自動加一列空白方便輸入
+                     window.addDriverRow();
+                }
+                
+                ui.settingsModal.classList.remove('hidden');
+                document.body.classList.add('modal-active');
+            } else {
+                ui.settingsModal.classList.add('hidden');
+                document.body.classList.remove('modal-active');
+            }
+        }
+
+        // --- 事件監聽 ---
+        
+        ui.vehicleSelect.addEventListener('change', (e) => {
+            updateCurrentVehicle(e.target.value);
+        });
+
+        ui.mileageForm.addEventListener('submit', handleAddLog);
+        ui.googleFormButton.addEventListener('click', openGoogleForm);
+        ui.openSettingsBtn.addEventListener('click', () => toggleModal(true));
+        ui.closeSettingsBtn.addEventListener('click', () => toggleModal(false));
+        ui.cancelConfigBtn.addEventListener('click', () => toggleModal(false));
+        ui.saveConfigBtn.addEventListener('click', saveAllSettings);
+
+        // --- 啟動流程 ---
+        initUI();
+
+        const initAuth = async () => {
+            if (initialAuthToken) {
+                await signInWithCustomToken(auth, initialAuthToken);
+            } else {
+                await signInAnonymously(auth);
+            }
+        };
+
+        initAuth();
+
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                userId = user.uid;
+                ui.displayUserId.textContent = `ID: ${userId.slice(0, 6)}...`;
+                ui.statusMessage.classList.add('hidden');
+                ui.mainContent.classList.remove('hidden');
+                
+                await loadSettings();
+            } else {
+                ui.statusText.textContent = "請重新登入";
+            }
+        });
+
+    </script>
+</body>
+</html>
